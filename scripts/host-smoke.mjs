@@ -5,11 +5,11 @@
  * where a note is written, that two conversations stay apart, and that a
  * Workspace's number is its Sessions' numbers added up.
  */
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  countNotes, createNote, listNotes, notesDirectory, removeNote, saveNote,
+  attachImage, countNotes, createNote, detachImage, listNotes, notesDirectory, removeNote, saveNote,
 } from '../src/host/notes.js'
 import { countsBySession, countsByWorkspace } from '../src/host/workspace.js'
 
@@ -49,6 +49,39 @@ is(await countNotes(root, 'session-c'), 0, 'a conversation that never wrote a no
 await mkdir(notesDirectory(root, 'session-a'), { recursive: true })
 await writeFile(join(root, '.dsh-notes', '1794330102905-cfa8c90a.txt'), 'stray')
 is(await countNotes(root, 'session-a'), 1, 'a stray file in the shared directory is ignored')
+
+// A note's image is a sibling file, not part of the note's text: the page reads
+// it back through the workspace file route, which needs an ordinary file with a
+// real extension.
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+const assets = join(root, '.dsh-notes', 'session-a', 'assets')
+const attached = await attachImage(root, 'session-a', first.id, PNG)
+is(attached.value?.name, `${first.id}-01.png`, 'the first image is numbered from one')
+is(attached.value?.path, join(assets, `${first.id}-01.png`), 'and sits in the note directory\'s assets')
+is((await listNotes(root, 'session-a')).find((note) => note.id === first.id)?.images.map((image) => image.name), [`${first.id}-01.png`], 'the note lists it')
+is((await listNotes(root, 'session-a')).find((note) => note.id === first.id)?.text, 'hello', 'while the note\'s own file still holds only its text')
+is((await listNotes(root, 'session-b')).find((note) => note.id === second.id)?.images, [], 'a note without images carries an empty list')
+is((await attachImage(root, 'session-a', first.id, 'bm90IGFuIGltYWdl')).code, 'bad-request', 'bytes that are not an image are refused')
+is((await attachImage(root, 'session-a', first.id, 7)).code, 'bad-request', 'a non-string payload is refused')
+is((await attachImage(root, 'session-a', '1794330102905-00000000', PNG)).code, 'not-found', 'an image for a note that does not exist is refused')
+
+// Twenty is the ceiling the page draws one row for.
+for (let ordinal = 2; ordinal <= 20; ordinal += 1) await attachImage(root, 'session-a', first.id, PNG)
+is((await attachImage(root, 'session-a', first.id, PNG)).code, 'too-many', 'a note refuses a twenty-first image')
+is((await listNotes(root, 'session-a')).find((note) => note.id === first.id)?.images.length, 20, 'and keeps the twenty it has')
+
+const oneImage = (await listNotes(root, 'session-a')).find((note) => note.id === first.id).images[0]
+is((await detachImage(root, 'session-a', first.id, oneImage.name)).value?.name, oneImage.name, 'an image can be removed on its own')
+is((await listNotes(root, 'session-a')).find((note) => note.id === first.id)?.images.length, 19, 'and the note lists one fewer')
+is((await detachImage(root, 'session-a', first.id, '..\\x.png')).code, 'bad-request', 'a name outside the directory is refused')
+is((await detachImage(root, 'session-a', second.id, `${first.id}-02.png`)).code, 'bad-request', 'and one belonging to another note')
+
+// Deleting a note takes its images with it; nothing else is touched.
+const doomed = (await createNote(root, 'session-f', 'with a picture')).value
+await attachImage(root, 'session-f', doomed.id, PNG)
+await removeNote(root, 'session-f', doomed.id)
+is(await readdir(join(root, '.dsh-notes', 'session-f', 'assets')), [], 'deleting a note deletes its images')
+is(await countNotes(root, 'session-f'), 0, 'and the conversation counts none')
 
 // A conversation that is stored but not open: its working directory can only
 // come from persistence. Every row in the sidebar is in this state until it is

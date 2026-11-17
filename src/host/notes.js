@@ -10,22 +10,24 @@
  * `<epoch-ms>-<8 hex>.txt`. A note's text is the whole file, so the format
  * stays something a text editor can read — that is what "plain txt" means here.
  *
+ * An image is not part of that file: it lives in `assets/`, its name prefixed by
+ * the note's id (see `images.js`). The text therefore stays readable, and a
+ * reader that knows nothing about images still sees the note.
+ *
  * Ordering is by creation time, newest first. The name carries it, so copying
  * or editing a file never resorts the list the way an mtime would.
  */
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
-import { MAX_NOTE_BYTES, describe } from './protocol.js'
+import { addImage, listImages, removeImage, removeImages } from './images.js'
+import { MAX_NOTE_BYTES, NOTE_ID, describe } from './protocol.js'
 
 /** The directory, relative to the session workspace, holding one directory per Session. */
 const DIRECTORY = '.dsh-notes'
 
 /** A note file name; group 1 is the creation time in epoch milliseconds. */
 const FILE_NAME = /^(\d{13})-[0-9a-f]{8}\.txt$/
-
-/** A note identity as the client sends it back. */
-const NOTE_ID = /^\d{13}-[0-9a-f]{8}$/
 
 /** The only Session id shapes this store turns into a directory name. */
 const SESSION_NAME = /^[0-9A-Za-z][0-9A-Za-z._-]*$/
@@ -74,9 +76,13 @@ async function statRegular(path) {
 
 /**
  * Every note of one Session, newest first.
+ *
+ * An image is listed under the note whose id prefixes its name; a note with no
+ * images carries an empty array rather than nothing, so the page never has to
+ * tell "no images" from "this version did not look".
  * @param {string} root - workspace root.
  * @param {string} sessionId - session identity.
- * @returns {Promise<Array<{ id: string, text: string, createdAt: number }>>} the notes.
+ * @returns {Promise<Array<{ id: string, text: string, createdAt: number, images: Array<{ name: string, path: string }> }>>} the notes.
  */
 export async function listNotes(root, sessionId) {
   const directory = notesDirectory(root, sessionId)
@@ -90,6 +96,8 @@ export async function listNotes(root, sessionId) {
     throw error
   }
 
+  // One directory read for every note's images rather than one per note.
+  const images = await listImages(directory)
   const notes = []
   for (const name of names) {
     const match = FILE_NAME.exec(name)
@@ -98,7 +106,8 @@ export async function listNotes(root, sessionId) {
     const info = await statRegular(path)
     if (info === undefined || info.size > MAX_NOTE_BYTES) continue
     const text = await readFile(path, 'utf8')
-    notes.push({ id: name.slice(0, -'.txt'.length), text, createdAt: Number(match[1]) })
+    const id = name.slice(0, -'.txt'.length)
+    notes.push({ id, text, createdAt: Number(match[1]), images: images.get(id) ?? [] })
   }
 
   notes.sort((left, right) => right.createdAt - left.createdAt || right.id.localeCompare(left.id))
@@ -157,7 +166,7 @@ function checkText(text) {
  * @param {string} root - workspace root.
  * @param {string} sessionId - session identity.
  * @param {unknown} text - the note's opening text; empty when the caller has none.
- * @returns {Promise<{ value?: { id: string, text: string, createdAt: number }, code?: string, message?: string }>}
+ * @returns {Promise<{ value?: { id: string, text: string, createdAt: number, images: Array<never> }, code?: string, message?: string }>}
  *   `{ value }` on success, or `{ code, message }` on refusal.
  */
 export async function createNote(root, sessionId, text = '') {
@@ -170,11 +179,11 @@ export async function createNote(root, sessionId, text = '') {
   await mkdir(directory, { recursive: true })
   // `wx` fails instead of overwriting, so a collision can never eat a note.
   await writeFile(join(directory, `${id}.txt`), text, { encoding: 'utf8', flag: 'wx' })
-  return { value: { id, text, createdAt } }
+  return { value: { id, text, createdAt, images: [] } }
 }
 
 /**
- * Remove one note.
+ * Remove one note, and the images that belonged to it.
  * @param {string} root - workspace root.
  * @param {string} sessionId - session identity.
  * @param {unknown} id - note identity.
@@ -185,13 +194,14 @@ export async function removeNote(root, sessionId, id) {
   if (typeof id !== 'string' || !NOTE_ID.test(id)) {
     return { code: 'bad-request', message: 'id must be a note identity.' }
   }
-  const path = join(notesDirectory(root, sessionId), `${id}.txt`)
+  const directory = notesDirectory(root, sessionId)
   try {
-    await rm(path)
+    await rm(join(directory, `${id}.txt`))
   } catch (error) {
     if (error?.code === 'ENOENT') return { code: 'not-found', message: 'That note no longer exists.' }
     throw error
   }
+  await removeImages(directory, id)
   return { value: { id } }
 }
 
@@ -227,4 +237,42 @@ export async function saveNote(root, sessionId, id, text) {
     return { code: 'io-error', message: describe(error) }
   }
   return { value: { id, text, createdAt: Number(id.slice(0, 13)) } }
+}
+
+/**
+ * Add one image to an existing note.
+ *
+ * The note has to exist first: an image is keyed by the note's id, so an image
+ * written for an id nobody lists would be a file the page can never reach.
+ * @param {string} root - workspace root.
+ * @param {string} sessionId - session identity.
+ * @param {unknown} id - note identity.
+ * @param {unknown} data - base64 text of the image.
+ * @returns {Promise<{ value?: { name: string, path: string }, code?: string, message?: string }>}
+ *   `{ value }` on success, or `{ code, message }` on refusal.
+ */
+export async function attachImage(root, sessionId, id, data) {
+  if (typeof id !== 'string' || !NOTE_ID.test(id)) {
+    return { code: 'bad-request', message: 'id must be a note identity.' }
+  }
+  const directory = notesDirectory(root, sessionId)
+  const note = await statRegular(join(directory, `${id}.txt`))
+  if (note === undefined) return { code: 'not-found', message: 'That note no longer exists.' }
+  return addImage(directory, id, data)
+}
+
+/**
+ * Remove one image from a note.
+ * @param {string} root - workspace root.
+ * @param {string} sessionId - session identity.
+ * @param {unknown} id - note identity.
+ * @param {unknown} name - image file name.
+ * @returns {Promise<{ value?: { name: string }, code?: string, message?: string }>}
+ *   `{ value }` on success, or `{ code, message }` on refusal.
+ */
+export async function detachImage(root, sessionId, id, name) {
+  if (typeof id !== 'string' || !NOTE_ID.test(id)) {
+    return { code: 'bad-request', message: 'id must be a note identity.' }
+  }
+  return removeImage(notesDirectory(root, sessionId), id, name)
 }

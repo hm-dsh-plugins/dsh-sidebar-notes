@@ -9,9 +9,15 @@
  * carries its own actions: copy the text, push it into the composer, or delete
  * it. The page owns only the drawing and focus; `useNotes` owns the list, the
  * drafts and when they are written.
+ *
+ * An image belongs to the whole note, not to a point inside its text: the note
+ * is still one text file, and the picture is a file beside it. Pasting or
+ * picking one adds a thumbnail below that note's textarea, and clicking the
+ * thumbnail shows it at full size.
  */
 import { useEffect, useRef, useState } from 'react'
-import { CheckIcon, CopyIcon, InsertIcon, TrashIcon } from './NotesIcon.jsx'
+import { CheckIcon, CloseIcon, CopyIcon, ImageIcon, InsertIcon, TrashIcon } from './NotesIcon.jsx'
+import { imageUrl } from './notes-api.js'
 import { useNotes } from './use-notes.js'
 import { useNotesStyles } from './notes-styles.js'
 
@@ -43,6 +49,25 @@ function workspaceName(path) {
 }
 
 /**
+ * The images one clipboard event carries.
+ *
+ * A screenshot arrives as `files`; a copied image may arrive as an `item`
+ * instead, which is the same blob under another name. Anything that is not an
+ * image is left to the browser, so pasting text or a file path still works.
+ * @param {DataTransfer | null | undefined} data - the clipboard payload.
+ * @returns {File[]} the images in it.
+ */
+function imageFiles(data) {
+  if (data === null || data === undefined) return []
+  const fromFiles = [...(data.files ?? [])].filter((file) => file.type.startsWith('image/'))
+  if (fromFiles.length > 0) return fromFiles
+  return [...(data.items ?? [])]
+    .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+    .map((item) => item.getAsFile())
+    .filter((file) => file !== null)
+}
+
+/**
  * Give every block its content's height.
  * @param {Element} root - the page element holding the blocks.
  */
@@ -64,7 +89,7 @@ function fitAreas(root) {
  */
 export function NotesBody({ sessionId, t, useSessions, useInput, inputActions }) {
   useNotesStyles()
-  const { notes, phase, error, add, edit, flushNow, remove, fail, reload } = useNotes(sessionId)
+  const { notes, phase, error, add, attach, detach, edit, flushNow, remove, fail, reload } = useNotes(sessionId)
   // The workspace root, read from the same Session snapshot the `files` page's
   // header uses — the caption needs no Host round trip.
   const cwd = useSessions((sessions) => sessions.byId[sessionId]?.cwd)
@@ -84,6 +109,13 @@ export function NotesBody({ sessionId, t, useSessions, useInput, inputActions })
   const [insertedNote, setInsertedNote] = useState(undefined)
   const copiedTimer = useRef(undefined)
   const insertedTimer = useRef(undefined)
+  const fileInputRef = useRef(null)
+  /** The note a picked file belongs to; the page has one picker, not one per row. */
+  const pickTarget = useRef(undefined)
+  /** What the full-size view shows, if anything. */
+  const [preview, setPreview] = useState(undefined)
+  /** Images being stored, counted per note id. */
+  const [uploading, setUploading] = useState({})
 
   useEffect(() => () => {
     clearTimeout(copiedTimer.current)
@@ -126,6 +158,84 @@ export function NotesBody({ sessionId, t, useSessions, useInput, inputActions })
     void remove(id)
   }
 
+  /** Raise or lower one note's count of images still being stored. */
+  const bumpUploading = (noteId, delta) => {
+    setUploading((current) => {
+      const next = { ...current }
+      const count = (next[noteId] ?? 0) + delta
+      if (count <= 0) delete next[noteId]
+      else next[noteId] = count
+      return next
+    })
+  }
+
+  /**
+   * Store every image among the given files under one note.
+   * @param {string} noteId - the note that owns them.
+   * @param {File[]} files - what the user pasted or picked.
+   */
+  const attachFiles = async (noteId, files) => {
+    const images = files.filter((file) => file.type.startsWith('image/'))
+    if (images.length === 0) {
+      fail(t('image.unsupported'))
+      return
+    }
+    bumpUploading(noteId, images.length)
+    try {
+      for (const file of images) await attach(noteId, file)
+    } finally {
+      bumpUploading(noteId, -images.length)
+    }
+  }
+
+  /** Open the page's one file picker for one note. */
+  const onPickImages = (noteId) => {
+    pickTarget.current = noteId
+    fileInputRef.current?.click()
+  }
+
+  const onFilesPicked = (event) => {
+    const files = [...(event.target.files ?? [])]
+    // Clearing lets the same file be chosen again after it was removed.
+    event.target.value = ''
+    const noteId = pickTarget.current
+    pickTarget.current = undefined
+    if (noteId === undefined || files.length === 0) return
+    void attachFiles(noteId, files)
+  }
+
+  // A pasted image needs a note to belong to. The composer's text, if there is
+  // any, becomes that note and is cleared; the images join it. If not one image
+  // is stored, the note goes away again rather than staying behind empty.
+  const onComposerPaste = async (event) => {
+    const files = imageFiles(event.clipboardData)
+    if (files.length === 0) return
+    event.preventDefault()
+    const text = composer.trim()
+    const note = await add(text)
+    if (note === undefined) return
+    if (text !== '') setComposer('')
+    bumpUploading(note.id, files.length)
+    try {
+      for (const file of files) {
+        const image = await attach(note.id, file)
+        if (image === undefined) {
+          await remove(note.id)
+          return
+        }
+      }
+    } finally {
+      bumpUploading(note.id, -files.length)
+    }
+  }
+
+  const onNotePaste = (noteId, event) => {
+    const files = imageFiles(event.clipboardData)
+    if (files.length === 0) return
+    event.preventDefault()
+    void attachFiles(noteId, files)
+  }
+
   // Every block takes its content's height. The height depends on the text that
   // just changed, so this runs whenever the list does.
   useEffect(() => {
@@ -157,6 +267,17 @@ export function NotesBody({ sessionId, t, useSessions, useInput, inputActions })
     area.style.height = 'auto'
     area.style.height = `${area.scrollHeight}px`
   }, [composer])
+
+  // The full-size view closes on Escape, the way a dialog does; the backdrop
+  // behind it closes it too.
+  useEffect(() => {
+    if (preview === undefined) return
+    const onKey = (event) => {
+      if (event.key === 'Escape') setPreview(undefined)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => { window.removeEventListener('keydown', onKey) }
+  }, [preview])
 
   // Enter creates; Shift+Enter adds a line, because a thought with lines is
   // still one note. An IME's Enter confirms the candidate, so it creates nothing.
@@ -219,6 +340,7 @@ export function NotesBody({ sessionId, t, useSessions, useInput, inputActions })
                 placeholder={t('placeholder')}
                 value={composer}
                 onChange={(event) => { setComposer(event.target.value) }}
+                onPaste={(event) => { void onComposerPaste(event) }}
                 onKeyDown={(event) => {
                   if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
                   event.preventDefault()
@@ -259,6 +381,15 @@ export function NotesBody({ sessionId, t, useSessions, useInput, inputActions })
                       </span>
                     )}
                     <div className="dsh-notes-actions">
+                      <button
+                        type="button"
+                        className="dsh-notes-image-add"
+                        aria-label={t('image.add')}
+                        title={t('image.add')}
+                        onClick={() => { onPickImages(note.id) }}
+                      >
+                        <ImageIcon size={13} />
+                      </button>
                       {inputActions !== undefined && (
                         <button
                           type="button"
@@ -304,12 +435,64 @@ export function NotesBody({ sessionId, t, useSessions, useInput, inputActions })
                     placeholder={t('placeholder')}
                     aria-label={when(note.createdAt)}
                     onChange={(event) => { edit(note.id, event.target.value) }}
+                    onPaste={(event) => { onNotePaste(note.id, event) }}
                     onBlur={() => { flushNow(note.id) }}
                   />
+                  {(note.images.length > 0 || (uploading[note.id] ?? 0) > 0) && (
+                    <ul className="dsh-notes-images" data-dsh-note-images={note.id}>
+                      {note.images.map((image) => (
+                        <li className="dsh-notes-image" key={image.name}>
+                          <button
+                            type="button"
+                            className="dsh-notes-image-open"
+                            aria-label={t('image.view')}
+                            title={t('image.view')}
+                            onClick={() => { setPreview(image) }}
+                          >
+                            <img src={imageUrl(image.path)} alt={image.name} loading="lazy" decoding="async" />
+                          </button>
+                          <button
+                            type="button"
+                            className="dsh-notes-image-remove"
+                            aria-label={t('image.remove')}
+                            title={t('image.remove')}
+                            onClick={() => { void detach(note.id, image.name) }}
+                          >
+                            <CloseIcon size={10} />
+                          </button>
+                        </li>
+                      ))}
+                      {(uploading[note.id] ?? 0) > 0 && (
+                        <li className="dsh-notes-image-pending">{t('image.uploading')}</li>
+                      )}
+                    </ul>
+                  )}
                 </section>
               )
             })}
           </div>
+        </div>
+      )}
+
+      {/* One picker for the whole page: the row it was opened for is remembered
+          while the dialog is up, so no row needs an input of its own. */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={onFilesPicked}
+      />
+
+      {preview !== undefined && (
+        <div
+          className="dsh-notes-viewer"
+          data-dsh-notes-viewer
+          role="presentation"
+          onClick={() => { setPreview(undefined) }}
+        >
+          <img className="dsh-notes-viewer-image" src={imageUrl(preview.path)} alt={preview.name} />
         </div>
       )}
     </div>

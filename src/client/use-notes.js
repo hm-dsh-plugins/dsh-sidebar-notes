@@ -8,7 +8,7 @@
  * only lose what was typed in the last half second.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { callHost } from './notes-api.js'
+import { callHost, readImageBase64 } from './notes-api.js'
 import { noteCountChanged, setSessionCount } from './note-counts.js'
 
 /** Quiet time after the last keystroke before a note is written. */
@@ -21,6 +21,8 @@ const SAVE_DELAY_MS = 500
  *   notes: Array<object>, phase: string, error: string | undefined,
  *   add: (text: string) => Promise<object | undefined>, edit: (id: string, text: string) => void,
  *   flushNow: (id: string) => void, reload: () => Promise<void>,
+ *   attach: (id: string, file: File) => Promise<object | undefined>, detach: (id: string, name: string) => Promise<void>,
+ *   fail: (message: string) => void, remove: (id: string) => Promise<void>,
  * }} the page state and its actions.
  */
 export function useNotes(sessionId) {
@@ -195,5 +197,59 @@ export function useNotes(sessionId) {
     if (alive.current) setError(message)
   }, [])
 
-  return { notes, phase, error, add, edit, flushNow, remove, fail, reload: load }
+  /**
+   * Add one image to a note on the Host, then to the page.
+   *
+   * An image is not part of the note's text, so it has its own write: the text
+   * may be mid-save in the same moment and neither waits for the other. The
+   * thumbnail appears only once the file exists, so what the page shows is
+   * always a file the Host can also serve back.
+   * @param {string} id - note identity.
+   * @param {File} file - the image the user pasted or picked.
+   * @returns {Promise<{ name: string, path: string } | undefined>} the stored
+   *   image, or undefined when the Host refused it.
+   */
+  const attach = useCallback(async (id, file) => {
+    let data
+    try {
+      data = await readImageBase64(file)
+    } catch (cause) {
+      if (alive.current) setError(cause instanceof Error ? cause.message : String(cause))
+      return undefined
+    }
+
+    try {
+      const { image } = await callHost('attach', { sessionId, id, data })
+      if (!alive.current) return undefined
+      setError(undefined)
+      setNotes((list) => list.map((note) => (
+        note.id === id ? { ...note, images: [...note.images, image] } : note
+      )))
+      return image
+    } catch (cause) {
+      if (alive.current) setError(cause.message)
+      return undefined
+    }
+  }, [sessionId])
+
+  /**
+   * Remove one image from a note, locally only after the Host confirms.
+   * @param {string} id - note identity.
+   * @param {string} name - image file name.
+   */
+  const detach = useCallback(async (id, name) => {
+    try {
+      await callHost('detach', { sessionId, id, name })
+    } catch (cause) {
+      if (alive.current) setError(cause.message)
+      return
+    }
+    if (!alive.current) return
+    setError(undefined)
+    setNotes((list) => list.map((note) => (
+      note.id === id ? { ...note, images: note.images.filter((image) => image.name !== name) } : note
+    )))
+  }, [sessionId])
+
+  return { notes, phase, error, add, edit, flushNow, remove, fail, reload: load, attach, detach }
 }

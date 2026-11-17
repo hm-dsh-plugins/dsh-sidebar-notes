@@ -77,3 +77,31 @@ export function CheckIcon({ size = 16, className }) {
     </svg>
   )
 }
+
+/**
+ * The image glyph: a picture in a frame.
+ * @param props - rendered size and class.
+ * @returns the glyph.
+ */
+export function ImageIcon({ size = 16, className }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+      <rect x="2.25" y="3.25" width="11.5" height="9.5" rx="1.25" stroke="currentColor" />
+      <circle cx="5.75" cy="6.25" r="0.9" fill="currentColor" />
+      <path d="M2.75 10.75l3.25-3 2.5 2.25 2-1.75 2.75 2.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/**
+ * The close glyph: two crossing strokes, for taking one image off a note.
+ * @param props - rendered size and class.
+ * @returns the glyph.
+ */
+export function CloseIcon({ size = 16, className }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true" className={className}>
+      <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" stroke="currentColor" strokeLinecap="round" />
+    </svg>
+  )
+}
