@@ -122,6 +122,31 @@ const CSS = `
   outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
 }
+.dsh-notes-composer-stash {
+  flex: none;
+  padding: 4px 10px;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.dsh-notes-composer-stash:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.dsh-notes-composer-stash:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+}
+.dsh-notes-composer-stash:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
 .dsh-notes-banner {
   margin: 0;
   padding: 8px 14px;

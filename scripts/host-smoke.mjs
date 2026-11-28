@@ -83,6 +83,17 @@ await removeNote(root, 'session-f', doomed.id)
 is(await readdir(join(root, '.dsh-notes', 'session-f', 'assets')), [], 'deleting a note deletes its images')
 is(await countNotes(root, 'session-f'), 0, 'and the conversation counts none')
 
+// Notes read back in the order they were made: a new one is appended below the
+// ones already on the page, not pushed onto the top.
+const earlier = (await createNote(root, 'session-g', 'first')).value
+await new Promise((resolve) => setTimeout(resolve, 5))
+const later = (await createNote(root, 'session-g', 'second')).value
+is(
+  (await listNotes(root, 'session-g')).map((note) => note.id),
+  [earlier.id, later.id],
+  'a conversation lists its notes oldest first',
+)
+
 // A conversation that is stored but not open: its working directory can only
 // come from persistence. Every row in the sidebar is in this state until it is
 // opened, so resolving it is the normal case, not an edge case.

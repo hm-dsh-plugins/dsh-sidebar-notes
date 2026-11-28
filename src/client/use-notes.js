@@ -148,7 +148,7 @@ export function useNotes(sessionId) {
       const { note } = await callHost('create', { sessionId, text })
       if (!alive.current) return undefined
       setError(undefined)
-      setNotes((list) => [{ ...note, status: 'saved', error: undefined }, ...list])
+      setNotes((list) => [...list, { ...note, status: 'saved', error: undefined }])
       noteCountChanged(sessionId, 1)
       return note
     } catch (cause) {

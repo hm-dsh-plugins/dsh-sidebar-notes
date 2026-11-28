@@ -53,11 +53,20 @@ export function apply(ctx) {
 
   // The body is keyed by the definition's id, so the seat finds it for every
   // notes tab, docked or floating, in every pane.
+  //
+  // The extra face resolves the prompt composer's attachments to the browser
+  // files behind them, which is what 「暂存」 needs to carry an image out of the
+  // prompt. It is read on demand rather than injected as a service: the
+  // conversation plugin may mount after this one, and a profile without it
+  // simply has no prompt to stash.
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register(
     {
       name: 'sidebar.right.pane.tab',
       key: NOTES_ID,
       locale: NS,
+      inject: () => ({
+        draftAttachments: (ids) => ctx.get('conversation')?.resolveDraftAttachments?.(ids) ?? [],
+      }),
     },
     NotesBody,
   )), 'dsh-sidebar-notes: notes body')

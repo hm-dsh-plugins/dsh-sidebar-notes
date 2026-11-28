@@ -14,8 +14,9 @@
  * the note's id (see `images.js`). The text therefore stays readable, and a
  * reader that knows nothing about images still sees the note.
  *
- * Ordering is by creation time, newest first. The name carries it, so copying
- * or editing a file never resorts the list the way an mtime would.
+ * Ordering is by creation time, oldest first: a note is appended below the ones
+ * already there. The name carries the time, so copying or editing a file never
+ * resorts the list the way an mtime would.
  */
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
@@ -75,7 +76,7 @@ async function statRegular(path) {
 }
 
 /**
- * Every note of one Session, newest first.
+ * Every note of one Session, oldest first.
  *
  * An image is listed under the note whose id prefixes its name; a note with no
  * images carries an empty array rather than nothing, so the page never has to
@@ -110,7 +111,7 @@ export async function listNotes(root, sessionId) {
     notes.push({ id, text, createdAt: Number(match[1]), images: images.get(id) ?? [] })
   }
 
-  notes.sort((left, right) => right.createdAt - left.createdAt || right.id.localeCompare(left.id))
+  notes.sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id))
   return notes
 }
 
