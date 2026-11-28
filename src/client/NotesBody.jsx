@@ -397,51 +397,6 @@ export function NotesBody({ sessionId, t, useSessions, useInput, inputActions, d
       {phase === 'ready' && (
         <div className="dsh-notes-body" ref={bodyRef}>
           <div className="dsh-notes-card" data-dsh-notes-list>
-            {/* The composer starts the next note: what is here when 「添加」 is
-                pressed becomes a note, so a note is never created empty and
-                then found again to be filled in. */}
-            <div className="dsh-notes-composer">
-              <textarea
-                ref={composerRef}
-                className="dsh-notes-composer-input"
-                data-dsh-notes-composer
-                rows={1}
-                spellCheck={false}
-                placeholder={t('placeholder')}
-                value={composer}
-                onChange={(event) => { setComposer(event.target.value) }}
-                onPaste={(event) => { void onComposerPaste(event) }}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
-                  event.preventDefault()
-                  void onSubmit()
-                }}
-              />
-              {inputActions !== undefined && (
-                <button
-                  type="button"
-                  className="dsh-notes-composer-stash"
-                  data-dsh-notes-stash
-                  title={t('stash.hint')}
-                  disabled={stashing || (draft.trim() === '' && attachmentIds.length === 0)}
-                  onClick={() => { void onStash() }}
-                >
-                  {t('stash')}
-                </button>
-              )}
-              <button
-                type="button"
-                className="dsh-notes-composer-add"
-                data-dsh-notes-add
-                disabled={adding || composer.trim() === ''}
-                onClick={() => { void onSubmit() }}
-              >
-                {t('add')}
-              </button>
-            </div>
-
-            {error !== undefined && <p className="dsh-notes-banner">{error}</p>}
-
             {notes.length === 0 && <p className="dsh-notes-note">{t('empty.hint')}</p>}
 
             {notes.map((note) => {
@@ -552,6 +507,52 @@ export function NotesBody({ sessionId, t, useSessions, useInput, inputActions, d
                 </section>
               )
             })}
+
+            {error !== undefined && <p className="dsh-notes-banner">{error}</p>}
+
+            {/* The composer sits below the newest note: the list runs downward,
+                so the next one is written where the last one ended. What it
+                holds when 「添加」 is pressed becomes that note's text, so a note
+                is never created empty and then found again to be filled in. */}
+            <div className="dsh-notes-composer">
+              <textarea
+                ref={composerRef}
+                className="dsh-notes-composer-input"
+                data-dsh-notes-composer
+                rows={1}
+                spellCheck={false}
+                placeholder={t('placeholder')}
+                value={composer}
+                onChange={(event) => { setComposer(event.target.value) }}
+                onPaste={(event) => { void onComposerPaste(event) }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+                  event.preventDefault()
+                  void onSubmit()
+                }}
+              />
+              {inputActions !== undefined && (
+                <button
+                  type="button"
+                  className="dsh-notes-composer-stash"
+                  data-dsh-notes-stash
+                  title={t('stash.hint')}
+                  disabled={stashing || (draft.trim() === '' && attachmentIds.length === 0)}
+                  onClick={() => { void onStash() }}
+                >
+                  {t('stash')}
+                </button>
+              )}
+              <button
+                type="button"
+                className="dsh-notes-composer-add"
+                data-dsh-notes-add
+                disabled={adding || composer.trim() === ''}
+                onClick={() => { void onSubmit() }}
+              >
+                {t('add')}
+              </button>
+            </div>
           </div>
         </div>
       )}

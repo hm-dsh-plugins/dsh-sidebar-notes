@@ -75,7 +75,7 @@ const CSS = `
   align-items: flex-end;
   box-sizing: border-box;
   padding: 8px 8px 8px 14px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
 }
 .dsh-notes-composer-input {
   /* border-box is load-bearing: the height above comes from the measured
@@ -85,10 +85,10 @@ const CSS = `
   box-sizing: border-box;
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 26px;
+  min-height: 28px;
   max-height: 120px;
   margin: 0;
-  padding: 4px 0;
+  padding: 5px 0;
   color: var(--dsw-alias-label-primary);
   font: inherit;
   font-size: 12px;
@@ -101,48 +101,47 @@ const CSS = `
 .dsh-notes-composer-input::placeholder {
   color: var(--dsw-alias-label-tertiary);
 }
-.dsh-notes-composer-add {
-  flex: none;
-  padding: 4px 10px;
-  color: var(--dsw-alias-label-primary);
-  font: inherit;
-  font-size: 12px;
-  line-height: 18px;
-  background: var(--dsw-alias-interactive-bg-hover);
-  border: 0;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.dsh-notes-composer-add:disabled {
-  color: var(--dsw-alias-label-tertiary);
-  background: transparent;
-  cursor: default;
-}
-.dsh-notes-composer-add:focus-visible {
-  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: 1px;
-}
+/* Both composer buttons follow the platform's small control — 28px tall, 12px
+   text, 8px corners — and split the way the rest of the app splits actions:
+   「添加」 is the filled primary one, 「暂存」 the outlined one. A disabled
+   control keeps its shape and drops to 40%, as every other button does. */
+.dsh-notes-composer-add,
 .dsh-notes-composer-stash {
   flex: none;
-  padding: 4px 10px;
-  color: var(--dsw-alias-label-secondary);
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 10px;
   font: inherit;
   font-size: 12px;
   line-height: 18px;
   white-space: nowrap;
-  background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm);
   cursor: pointer;
 }
-.dsh-notes-composer-stash:hover:not(:disabled) {
+.dsh-notes-composer-add {
+  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--dsw-alias-button-primary-fill);
+}
+.dsh-notes-composer-stash {
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: transparent;
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l3);
 }
+.dsh-notes-composer-add:disabled,
 .dsh-notes-composer-stash:disabled {
-  color: var(--dsw-alias-label-tertiary);
-  cursor: default;
+  cursor: not-allowed;
+  opacity: 0.4;
 }
+@media (hover: hover) {
+  .dsh-notes-composer-add:hover:not(:disabled) {
+    background: var(--dsw-alias-button-primary-hover);
+  }
+  .dsh-notes-composer-stash:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+.dsh-notes-composer-add:focus-visible,
 .dsh-notes-composer-stash:focus-visible {
   outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
@@ -152,7 +151,7 @@ const CSS = `
   padding: 8px 14px;
   color: var(--dsw-alias-state-error-primary);
   font-size: 12px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
 }
 .dsh-notes-note {
   margin: 0;
