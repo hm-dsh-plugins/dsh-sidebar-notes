@@ -1,5 +1,9 @@
 /**
- * The page's stylesheet, injected once for as many pages as are mounted.
+ * This plugin's stylesheet, injected once however many surfaces ask for it.
+ *
+ * The notes page and the prompt composer's stash button share it: the button
+ * lives outside the page, and a profile where the page never opens still draws
+ * it the same way.
  *
  * Class names all start with `dsh-notes-` so the rules cannot reach another
  * plugin's markup, and every colour and radius is a `--dsw-*` token, so the
@@ -101,35 +105,25 @@ const CSS = `
 .dsh-notes-composer-input::placeholder {
   color: var(--dsw-alias-label-tertiary);
 }
-/* Both composer buttons follow the platform's small control — 28px tall, 12px
-   text, 8px corners — and split the way the rest of the app splits actions:
-   「添加」 is the filled primary one, 「暂存」 the outlined one. A disabled
-   control keeps its shape and drops to 40%, as every other button does. */
-.dsh-notes-composer-add,
-.dsh-notes-composer-stash {
+/* 「添加」 follows the platform's small control — 28px tall, 12px text, 8px
+   corners, filled primary. A disabled control keeps its shape and drops to 40%,
+   as every other button does. */
+.dsh-notes-composer-add {
   flex: none;
   box-sizing: border-box;
   height: 28px;
   padding: 0 10px;
+  color: var(--dsw-alias-label-primary-foreground);
   font: inherit;
   font-size: 12px;
   line-height: 18px;
   white-space: nowrap;
+  background: var(--dsw-alias-button-primary-fill);
   border: 0;
   border-radius: var(--dsw-radius-sm);
   cursor: pointer;
 }
-.dsh-notes-composer-add {
-  color: var(--dsw-alias-label-primary-foreground);
-  background: var(--dsw-alias-button-primary-fill);
-}
-.dsh-notes-composer-stash {
-  color: var(--dsw-alias-label-primary);
-  background: transparent;
-  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l3);
-}
-.dsh-notes-composer-add:disabled,
-.dsh-notes-composer-stash:disabled {
+.dsh-notes-composer-add:disabled {
   cursor: not-allowed;
   opacity: 0.4;
 }
@@ -137,12 +131,44 @@ const CSS = `
   .dsh-notes-composer-add:hover:not(:disabled) {
     background: var(--dsw-alias-button-primary-hover);
   }
-  .dsh-notes-composer-stash:hover:not(:disabled) {
-    background: var(--dsw-alias-interactive-bg-hover);
+}
+.dsh-notes-composer-add:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+
+/* The stash control in the prompt composer's tool row. It copies the row's own
+   attachment button — 32px round, the selector fill — so it reads as one more
+   control in that row rather than as an addition to it. Quiet while the prompt
+   holds nothing; red once a stash was refused, with the message as its title,
+   which is all a 32px control can carry. */
+.dsh-notes-stash {
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-specific-selector);
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.dsh-notes-stash:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.dsh-notes-stash[data-state='failed'] {
+  color: var(--dsw-alias-state-error-primary);
+}
+@media (hover: hover) {
+  .dsh-notes-stash:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover-solid);
   }
 }
-.dsh-notes-composer-add:focus-visible,
-.dsh-notes-composer-stash:focus-visible {
+.dsh-notes-stash:focus-visible {
   outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
 }

@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { callHost, readImageBase64 } from './notes-api.js'
 import { noteCountChanged, setSessionCount } from './note-counts.js'
+import { subscribeNoteListChanged } from './notes-events.js'
 
 /** Quiet time after the last keystroke before a note is written. */
 const SAVE_DELAY_MS = 500
@@ -51,8 +52,10 @@ export function useNotes(sessionId) {
     }
   }, [])
 
-  const load = useCallback(async () => {
-    setPhase('loading')
+  const load = useCallback(async (quiet = false) => {
+    // A quiet read keeps what is on screen: the list is about to be replaced by
+    // a fuller one, not by a page that has to stop working first.
+    if (!quiet) setPhase('loading')
     setError(undefined)
     try {
       const result = await callHost('list', { sessionId })
@@ -78,6 +81,13 @@ export function useNotes(sessionId) {
       pending.clear()
     }
   }, [load])
+
+  // The stash button writes a note from the prompt composer, outside this page.
+  // A page that stays mounted re-reads its own list rather than going on showing
+  // one that is a note short.
+  useEffect(() => subscribeNoteListChanged((changed) => {
+    if (changed === sessionId) void load(true)
+  }), [load, sessionId])
 
   const flush = useCallback(async (id) => {
     const text = drafts.current.get(id)

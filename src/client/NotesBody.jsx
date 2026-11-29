@@ -84,25 +84,20 @@ function fitAreas(root) {
 /**
  * The notes page body.
  * @param props - the tab's standard slot props; `sessionId` names the workspace,
- * `useInput` reads the composer draft and `inputActions` writes into it,
- * `draftAttachments` resolves the prompt's attachment ids to browser files.
+ * `useInput` reads the composer draft and `inputActions` writes into it.
  * @returns the page.
  */
-export function NotesBody({ sessionId, t, useSessions, useInput, inputActions, draftAttachments }) {
+export function NotesBody({ sessionId, t, useSessions, useInput, inputActions }) {
   useNotesStyles()
   const { notes, phase, error, add, attach, detach, edit, flushNow, remove, fail, reload } = useNotes(sessionId)
   // The workspace root, read from the same Session snapshot the `files` page's
   // header uses — the caption needs no Host round trip.
   const cwd = useSessions((sessions) => sessions.byId[sessionId]?.cwd)
   // The composer's current text, so an insert can tell whether it needs a
-  // separating line break, and so 「暂存」 knows what it would take. The hook is
-  // absent only where the conversation plugin is, and there the insert and
-  // stash buttons are hidden anyway.
+  // separating line break. The hook is absent only where the conversation
+  // plugin is, and there the insert button is hidden anyway.
   const draft = useInput?.((state) => state.draft) ?? ''
-  /** The prompt's attachments; an id is runtime-only, the file is resolved at use. */
-  const attachmentIds = useInput?.((state) => state.attachmentIds) ?? []
   const [adding, setAdding] = useState(false)
-  const [stashing, setStashing] = useState(false)
   /** What the composer holds; it becomes the next note's text. */
   const [composer, setComposer] = useState('')
   const rootRef = useRef(null)
@@ -242,57 +237,6 @@ export function NotesBody({ sessionId, t, useSessions, useInput, inputActions, d
     if (files.length === 0) return
     event.preventDefault()
     void attachFiles(noteId, files)
-  }
-
-  // 「暂存」 takes the prompt's text and images into a new note, then lets the
-  // prompt go of them. The pictures are read from the browser files the composer
-  // still holds, so nothing travels through the Host twice.
-  //
-  // Everything is stored before the prompt is cleared: a stash that fails
-  // halfway removes its note and leaves the prompt exactly as it was, because
-  // losing what someone was writing is worse than making them press again.
-  const onStash = async () => {
-    if (stashing || inputActions === undefined) return
-    const text = draft.trim()
-    const images = (draftAttachments?.(attachmentIds) ?? [])
-      .filter((attachment) => attachment.kind === 'image')
-    if (text === '' && images.length === 0) return
-
-    // The prompt as the button saw it. Storing a picture takes a moment, and if
-    // the draft moved on in that moment the clear would delete what was typed
-    // since — so it only clears the prompt it actually took.
-    const taken = inputActions.captureInsertion().draftRev
-
-    setStashing(true)
-    try {
-      const note = await add(text)
-      if (note === undefined) return
-      bumpUploading(note.id, images.length)
-      try {
-        for (const image of images) {
-          const stored = await attach(note.id, image.file)
-          if (stored === undefined) {
-            await remove(note.id)
-            return
-          }
-        }
-      } finally {
-        bumpUploading(note.id, -images.length)
-      }
-
-      if (inputActions.captureInsertion().draftRev !== taken) return
-      inputActions.setDraft('')
-      for (const image of images) {
-        try {
-          inputActions.removeAttachment(image.id)
-        } catch {
-          // The note already holds the picture. A prompt that keeps a copy of
-          // the id is visible to the user, who can drop it there.
-        }
-      }
-    } finally {
-      setStashing(false)
-    }
   }
 
   // Every block takes its content's height. The height depends on the text that
@@ -531,18 +475,6 @@ export function NotesBody({ sessionId, t, useSessions, useInput, inputActions, d
                   void onSubmit()
                 }}
               />
-              {inputActions !== undefined && (
-                <button
-                  type="button"
-                  className="dsh-notes-composer-stash"
-                  data-dsh-notes-stash
-                  title={t('stash.hint')}
-                  disabled={stashing || (draft.trim() === '' && attachmentIds.length === 0)}
-                  onClick={() => { void onStash() }}
-                >
-                  {t('stash')}
-                </button>
-              )}
               <button
                 type="button"
                 className="dsh-notes-composer-add"

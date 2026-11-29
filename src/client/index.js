@@ -21,6 +21,7 @@ import { NotesHeaderButton } from './NotesHeaderButton.jsx'
 import { NotesTabTitle } from './NotesTabTitle.jsx'
 import { SessionNoteDot } from './SessionNoteDot.jsx'
 import { SessionNotesHover } from './SessionNotesHover.jsx'
+import { StashButton } from './StashButton.jsx'
 import { en, zh } from './locales.js'
 import { installSidebarCounts } from './sidebar-badges.js'
 
@@ -53,23 +54,34 @@ export function apply(ctx) {
 
   // The body is keyed by the definition's id, so the seat finds it for every
   // notes tab, docked or floating, in every pane.
-  //
-  // The extra face resolves the prompt composer's attachments to the browser
-  // files behind them, which is what 「暂存」 needs to carry an image out of the
-  // prompt. It is read on demand rather than injected as a service: the
-  // conversation plugin may mount after this one, and a profile without it
-  // simply has no prompt to stash.
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register(
     {
       name: 'sidebar.right.pane.tab',
       key: NOTES_ID,
       locale: NS,
-      inject: () => ({
-        draftAttachments: (ids) => ctx.get('conversation')?.resolveDraftAttachments?.(ids) ?? [],
-      }),
     },
     NotesBody,
   )), 'dsh-sidebar-notes: notes body')
+
+  // The stash control lives in the prompt composer's own tool row, beside the
+  // text it takes. It reads the prompt's attachment ids from that same slot and
+  // resolves them to browser files here: read on demand rather than injected as
+  // a service, because the conversation plugin may mount after this one, and a
+  // profile without it simply has no prompt to stash.
+  const composerFace = () => ({
+    draftAttachments: (ids) => ctx.get('conversation')?.resolveDraftAttachments?.(ids) ?? [],
+  })
+
+  ctx.effect(() => ctx.slots.inject('conversation.input.left', () => ctx.slots.register(
+    {
+      name: 'conversation.input.left',
+      id: 'dsh-notes-stash',
+      order: 40,
+      locale: NS,
+      inject: composerFace,
+    },
+    StashButton,
+  )), 'dsh-sidebar-notes: prompt stash button')
 
   // The chip that names this tab: the type label plus this Session's count. It
   // is dispatched by the same key the body registers under.
