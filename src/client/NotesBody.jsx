@@ -18,25 +18,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckIcon, CloseIcon, CopyIcon, ImageIcon, InsertIcon, TrashIcon } from './NotesIcon.jsx'
 import { imageUrl } from './notes-api.js'
+import { when } from './stamp.js'
 import { useNotes } from './use-notes.js'
 import { useNotesStyles } from './notes-styles.js'
-
-/** Created-at caption: local, minute precision, no seconds to glance past. */
-const stampFormat = new Intl.DateTimeFormat(undefined, {
-  month: 'numeric',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-})
-
-/**
- * The created-at caption.
- * @param {number} milliseconds - epoch milliseconds.
- * @returns {string} the local time.
- */
-function when(milliseconds) {
-  return stampFormat.format(new Date(milliseconds))
-}
 
 /**
  * The last segment of a workspace directory.

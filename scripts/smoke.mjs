@@ -26,6 +26,10 @@ const react = {
 const jsx = react.createElement
 const jsxRuntime = { jsx, jsxs: jsx, jsxDEV: jsx, Fragment: react.Fragment }
 
+// The panel portals to the body; the stub renders the node where it is asked
+// for it, which is all this smoke checks.
+const reactDom = { createPortal: (node) => node }
+
 globalThis.document = {
   body: null,
   documentElement: { nodeType: 1 },
@@ -47,6 +51,7 @@ if (definition === undefined) throw new Error('the bundle registered no module d
 const module = definition.factory((name) => {
   if (name === 'react') return react
   if (name === 'react/jsx-runtime' || name === 'react/jsx-dev-runtime') return jsxRuntime
+  if (name === 'react-dom') return reactDom
   throw new Error(`unexpected platform module: ${name}`)
 })
 

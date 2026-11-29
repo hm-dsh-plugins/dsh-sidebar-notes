@@ -137,11 +137,10 @@ const CSS = `
   outline-offset: 1px;
 }
 
-/* The stash control in the prompt composer's tool row. It copies the row's own
+/* The notes control in the prompt composer's tool row. It copies the row's own
    attachment button — 32px round, the selector fill — so it reads as one more
-   control in that row rather than as an addition to it. Quiet while the prompt
-   holds nothing; red once a stash was refused, with the message as its title,
-   which is all a 32px control can carry. */
+   control in that row rather than as an addition to it. Red once a write was
+   refused, with the message as its title. */
 .dsh-notes-stash {
   display: grid;
   place-items: center;
@@ -171,6 +170,125 @@ const CSS = `
 .dsh-notes-stash:focus-visible {
   outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: 1px;
+}
+
+/* The panel that button opens. It borrows the menu material (fill plus backdrop
+   filter) so it reads as one of the app's menus, and keeps its own hairline so
+   an edge stays visible where the composer's backdrop does not reach. */
+.dsh-notes-panel {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 320px;
+  max-height: min(360px, calc(100vh - 120px));
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  background: var(--dsw-menu-surface-fill, var(--dsw-alias-bg-base));
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-lg);
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.18);
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+}
+.dsh-notes-panel-head {
+  flex: none;
+  padding: 9px 14px 5px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+.dsh-notes-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.dsh-notes-panel-list {
+  margin: 0;
+  padding: 0 6px 6px;
+  list-style: none;
+}
+.dsh-notes-panel-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  cursor: pointer;
+}
+.dsh-notes-panel-item:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -1px;
+}
+@media (hover: hover) {
+  .dsh-notes-panel-item:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+.dsh-notes-panel-stamp {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 15px;
+}
+.dsh-notes-panel-text {
+  overflow: hidden;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-notes-panel-foot {
+  flex: none;
+  padding: 6px;
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
+}
+.dsh-notes-panel-stash {
+  box-sizing: border-box;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  background: transparent;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l3);
+  cursor: pointer;
+}
+.dsh-notes-panel-stash:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+  opacity: 0.5;
+}
+@media (hover: hover) {
+  .dsh-notes-panel-stash:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+.dsh-notes-panel-stash:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+.dsh-notes-panel-error {
+  margin: 0;
+  padding: 8px 14px;
+  color: var(--dsw-alias-state-error-primary);
+  line-height: 17px;
+}
+.dsh-notes-panel-empty {
+  margin: 0;
+  padding: 8px 14px 12px;
+  color: var(--dsw-alias-label-tertiary);
+  line-height: 17px;
 }
 .dsh-notes-banner {
   margin: 0;

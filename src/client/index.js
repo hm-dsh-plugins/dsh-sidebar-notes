@@ -19,9 +19,9 @@ import { NOTES_ID, NOTES_KIND, notesDefinition } from './definition.js'
 import { NotesBody } from './NotesBody.jsx'
 import { NotesHeaderButton } from './NotesHeaderButton.jsx'
 import { NotesTabTitle } from './NotesTabTitle.jsx'
+import { PromptNotesButton } from './PromptNotesButton.jsx'
 import { SessionNoteDot } from './SessionNoteDot.jsx'
 import { SessionNotesHover } from './SessionNotesHover.jsx'
-import { StashButton } from './StashButton.jsx'
 import { en, zh } from './locales.js'
 import { installSidebarCounts } from './sidebar-badges.js'
 
@@ -80,7 +80,7 @@ export function apply(ctx) {
       locale: NS,
       inject: composerFace,
     },
-    StashButton,
+    PromptNotesButton,
   )), 'dsh-sidebar-notes: prompt stash button')
 
   // The chip that names this tab: the type label plus this Session's count. It
