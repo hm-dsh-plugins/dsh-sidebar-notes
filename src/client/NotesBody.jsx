@@ -17,6 +17,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { CheckIcon, CloseIcon, CopyIcon, ImageIcon, InsertIcon, TrashIcon } from './NotesIcon.jsx'
+import { insertNote } from './insert.js'
 import { imageUrl } from './notes-api.js'
 import { when } from './stamp.js'
 import { useNotes } from './use-notes.js'
@@ -68,10 +69,13 @@ function fitAreas(root) {
 /**
  * The notes page body.
  * @param props - the tab's standard slot props; `sessionId` names the workspace,
- * `useInput` reads the composer draft and `inputActions` writes into it.
+ * `useInput` reads the composer draft and `inputActions` writes into it,
+ * `createDrafts`/`releaseDrafts` put a note's images into that same composer.
  * @returns the page.
  */
-export function NotesBody({ sessionId, t, useSessions, useInput, inputActions }) {
+export function NotesBody({
+  sessionId, t, useSessions, useInput, inputActions, createDrafts, releaseDrafts,
+}) {
   useNotesStyles()
   const { notes, phase, error, add, attach, detach, edit, flushNow, remove, fail, reload } = useNotes(sessionId)
   // The workspace root, read from the same Session snapshot the `files` page's
@@ -120,15 +124,20 @@ export function NotesBody({ sessionId, t, useSessions, useInput, inputActions })
     }
   }
 
-  // Append the note to the composer draft. The insertion point is collapsed at
-  // the caret, or at the end of a selection: inserting over a selection would
-  // replace text the user had picked, and nothing here is meant to delete.
-  const onInsert = (note) => {
+  // Append the note — its text at the caret, its images into the same prompt's
+  // attachments. The insertion point is collapsed at the caret, or at the end
+  // of a selection: inserting over a selection would replace text the user had
+  // picked, and nothing here is meant to delete.
+  const onInsert = async (note) => {
     if (inputActions === undefined) return
-    const separator = draft === '' || draft.endsWith('\n') ? '' : '\n'
-    const caret = inputActions.captureInsertion()
-    const at = { start: caret.end, end: caret.end, draftRev: caret.draftRev }
-    if (!inputActions.insertText(`${separator}${note.text}`, at)) return
+    const result = await insertNote({
+      note, inputActions, sessionId, draft, createDrafts, releaseDrafts,
+    })
+    if (!result.textInserted) return
+    if (result.error !== undefined) {
+      fail(result.error)
+      return
+    }
     setInsertedNote(note.id)
     clearTimeout(insertedTimer.current)
     insertedTimer.current = setTimeout(() => { setInsertedNote(undefined) }, 1500)
@@ -360,10 +369,10 @@ export function NotesBody({ sessionId, t, useSessions, useInput, inputActions })
                           type="button"
                           className="dsh-notes-insert"
                           data-inserted={insertedNote === note.id ? 'true' : undefined}
-                          disabled={note.text.length === 0}
+                          disabled={note.text.length === 0 && note.images.length === 0}
                           aria-label={t(insertedNote === note.id ? 'inserted' : 'insert')}
                           title={t(insertedNote === note.id ? 'inserted' : 'insert')}
-                          onClick={() => { onInsert(note) }}
+                          onClick={() => { void onInsert(note) }}
                         >
                           {insertedNote === note.id ? <CheckIcon size={13} /> : <InsertIcon size={13} />}
                         </button>

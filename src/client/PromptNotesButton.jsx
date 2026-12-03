@@ -13,6 +13,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { insertNote } from './insert.js'
 import { NotesIcon } from './NotesIcon.jsx'
 import { callHost } from './notes-api.js'
 import { useNotesStyles } from './notes-styles.js'
@@ -40,10 +41,12 @@ function summaryOf(text) {
 /**
  * The prompt composer's notes control.
  * @param props - session-scope slot props: the Session, this plugin's dictionary,
- * the prompt's read/write faces, and the attachment resolver.
+ * the prompt's read/write faces, and the faces that resolve or mint attachments.
  * @returns the button, and the panel while it is open.
  */
-export function PromptNotesButton({ sessionId, t, useInput, inputActions, draftAttachments }) {
+export function PromptNotesButton({
+  sessionId, t, useInput, inputActions, draftAttachments, createDrafts, releaseDrafts,
+}) {
   useNotesStyles()
   const draft = useInput?.((state) => state.draft) ?? ''
   const attachmentIds = useInput?.((state) => state.attachmentIds) ?? []
@@ -107,12 +110,19 @@ export function PromptNotesButton({ sessionId, t, useInput, inputActions, draftA
     }
   }, [open])
 
-  const onInsert = (note) => {
+  // The note is text *and* images; the panel closes only once both have landed,
+  // because a half-inserted note is easier to retry from here than to finish by
+  // hand in the prompt.
+  const onInsert = async (note) => {
     if (inputActions === undefined) return
-    const caret = inputActions.captureInsertion()
-    const separator = draft === '' || draft.endsWith('\n') ? '' : '\n'
-    const at = { start: caret.end, end: caret.end, draftRev: caret.draftRev }
-    if (!inputActions.insertText(`${separator}${note.text}`, at)) return
+    const result = await insertNote({
+      note, inputActions, sessionId, draft, createDrafts, releaseDrafts,
+    })
+    if (!result.textInserted) return
+    if (result.error !== undefined) {
+      setFailure(result.error)
+      return
+    }
     setAnchor(undefined)
   }
 
@@ -183,7 +193,7 @@ export function PromptNotesButton({ sessionId, t, useInput, inputActions, draftA
                       type="button"
                       className="dsh-notes-panel-item"
                       title={t('panel.insert')}
-                      onClick={() => { onInsert(note) }}
+                      onClick={() => { void onInsert(note) }}
                     >
                       <span className="dsh-notes-panel-stamp">{when(note.createdAt)}</span>
                       <span className="dsh-notes-panel-text">{summaryOf(note.text) ?? t('panel.imageOnly')}</span>

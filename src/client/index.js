@@ -52,6 +52,17 @@ export function apply(ctx) {
 
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-sidebar-notes: dictionaries')
 
+  // What the prompt's own faces cannot answer alone: reading a note back into it
+  // touches both ends — the stored images become browser files, and the
+  // conversation service mints the draft ids the input state cites. Resolved on
+  // demand rather than injected as a service, because the conversation plugin
+  // may mount after this one, and a profile without it simply has no prompt.
+  const composerFace = () => ({
+    draftAttachments: (ids) => ctx.get('conversation')?.resolveDraftAttachments?.(ids) ?? [],
+    createDrafts: (sessionId, files) => ctx.get('conversation')?.createDrafts?.(sessionId, files, true) ?? [],
+    releaseDrafts: (drafts) => { ctx.get('conversation')?.releaseDraftAttachments?.(drafts) },
+  })
+
   // The body is keyed by the definition's id, so the seat finds it for every
   // notes tab, docked or floating, in every pane.
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register(
@@ -59,19 +70,13 @@ export function apply(ctx) {
       name: 'sidebar.right.pane.tab',
       key: NOTES_ID,
       locale: NS,
+      inject: composerFace,
     },
     NotesBody,
   )), 'dsh-sidebar-notes: notes body')
 
-  // The stash control lives in the prompt composer's own tool row, beside the
-  // text it takes. It reads the prompt's attachment ids from that same slot and
-  // resolves them to browser files here: read on demand rather than injected as
-  // a service, because the conversation plugin may mount after this one, and a
-  // profile without it simply has no prompt to stash.
-  const composerFace = () => ({
-    draftAttachments: (ids) => ctx.get('conversation')?.resolveDraftAttachments?.(ids) ?? [],
-  })
-
+  // The notes control lives in the prompt composer's own tool row, beside the
+  // text it takes and returns.
   ctx.effect(() => ctx.slots.inject('conversation.input.left', () => ctx.slots.register(
     {
       name: 'conversation.input.left',
@@ -81,7 +86,7 @@ export function apply(ctx) {
       inject: composerFace,
     },
     PromptNotesButton,
-  )), 'dsh-sidebar-notes: prompt stash button')
+  )), 'dsh-sidebar-notes: prompt notes button')
 
   // The chip that names this tab: the type label plus this Session's count. It
   // is dispatched by the same key the body registers under.
