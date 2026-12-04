@@ -94,6 +94,22 @@ is(
   'a conversation lists its notes oldest first',
 )
 
+// Two writes for one note arrive together: they run in the order the requests
+// arrived, so the last text is the one that stays — and a save racing a delete
+// cannot put the note back after it was removed.
+const raced = (await createNote(root, 'session-h', 'start')).value
+await Promise.all([
+  saveNote(root, 'session-h', raced.id, 'first write'),
+  saveNote(root, 'session-h', raced.id, 'second write'),
+])
+is((await listNotes(root, 'session-h')).map((note) => note.text), ['second write'], 'the last of two saves at once is the text that stays')
+await Promise.all([
+  saveNote(root, 'session-h', raced.id, 'written while it was deleted'),
+  removeNote(root, 'session-h', raced.id),
+])
+is(await listNotes(root, 'session-h'), [], 'a save racing a delete does not put the note back')
+is((await saveNote(root, 'session-h', raced.id, 'after')).code, 'not-found', 'and the note stays gone')
+
 // A conversation that is stored but not open: its working directory can only
 // come from persistence. Every row in the sidebar is in this state until it is
 // opened, so resolving it is the normal case, not an edge case.

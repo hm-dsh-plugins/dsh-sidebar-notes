@@ -44,7 +44,8 @@ export async function readImageBase64(file) {
 
 /**
  * Call the notes route on the Host.
- * @param {'list' | 'create' | 'save' | 'delete' | 'counts'} action - which operation to run.
+ * @param {'list' | 'create' | 'save' | 'delete' | 'attach' | 'detach' | 'counts'} action
+ *   - which operation to run.
  * @param {Record<string, unknown>} body - the operation's own payload.
  * @param {AbortSignal} [signal] - cancellation.
  * @returns {Promise<any>} the decoded result; a failure rejects with a `code` property.

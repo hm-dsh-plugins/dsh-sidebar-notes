@@ -11,6 +11,11 @@
  * after a short quiet time, so opening the sidebar is one request rather than
  * one per row.
  *
+ * The store owns the second attempt: a batch that fails is asked again after a
+ * wait that doubles while the route stays broken, and an id the Host could not
+ * answer is asked about again on a slower fixed beat. A badge that is one
+ * request short is better than one that is missing until the page reloads.
+ *
  * A row is a subscriber; this module owns the cache, the batching and the
  * transport, and knows nothing about the DOM or about React.
  */
@@ -19,8 +24,14 @@ import { callHost } from './notes-api.js'
 /** Quiet time before a batch leaves. */
 const DEBOUNCE_MS = 150
 
-/** How long a failed batch waits before it may try again. */
+/** How long a failed batch waits before its first retry; the wait doubles per failure. */
 const RETRY_AFTER_MS = 5000
+
+/** The longest a broken route is left alone between two attempts. */
+const MAX_RETRY_MS = 60000
+
+/** How long an id the Host could not answer waits before it is asked again. */
+const OMITTED_RETRY_MS = 30000
 
 /** Ids per request; the Host refuses more. */
 const MAX_BATCH = 200
@@ -28,19 +39,22 @@ const MAX_BATCH = 200
 /** Id → count, keyed by 's' (Session) and 'w' (Workspace). */
 const caches = { s: new Map(), w: new Map() }
 
-/** Ids the Host answered about by omission: no badge, and not asked again. */
-const unanswered = new Set()
-
 /** Ids waiting for the next batch, and ids on the wire right now. */
 const queued = new Set()
 const onWire = new Set()
 
+/** Ids set aside for a later ask: a failed batch, or one the Host could not answer. */
+const held = new Set()
+let heldTimer
+
+/** Consecutive failed batches; each one doubles the wait before the next. */
+let failures = 0
+
 /** One callback per mounted row. */
 const listeners = new Set()
 
-/** Pending batch timer, and the earliest moment a failed batch may retry. */
+/** Pending batch timer. */
 let timer
-let cooldownUntil = 0
 
 /** `s:` for a Session, `w:` for a Workspace; the two id spaces never mix. */
 const sessionKey = (id) => `s:${id}`
@@ -79,18 +93,30 @@ export function workspaceCountOf(workspaceId) {
   return caches.w.get(workspaceId)
 }
 
-/**
- * Queue one batch behind the debounce, or behind the cooldown after a failure.
- */
+/** Queue the next batch behind the debounce. */
 function schedule() {
   clearTimeout(timer)
-  timer = setTimeout(() => { void flush() }, Math.max(DEBOUNCE_MS, cooldownUntil - Date.now()))
+  timer = setTimeout(() => { void flush() }, DEBOUNCE_MS)
+}
+
+/**
+ * Ask about these ids again after a delay.
+ * @param {readonly string[]} entries - keys to ask about again.
+ * @param {number} delay - milliseconds to wait first.
+ */
+function hold(entries, delay) {
+  for (const entry of entries) held.add(entry)
+  clearTimeout(heldTimer)
+  heldTimer = setTimeout(() => {
+    for (const entry of held) queued.add(entry)
+    held.clear()
+    void flush()
+  }, delay)
 }
 
 /** Every Workspace count is a sum over its Sessions, so one Session moving makes all of them stale. */
 function dropWorkspaces() {
   caches.w.clear()
-  for (const entry of unanswered) if (entry.startsWith('w:')) unanswered.delete(entry)
 }
 
 /**
@@ -101,7 +127,7 @@ export function ensureSessionCounts(sessionIds) {
   let added = false
   for (const id of sessionIds) {
     const entry = sessionKey(id)
-    if (caches.s.has(id) || unanswered.has(entry) || onWire.has(entry) || queued.has(entry)) continue
+    if (caches.s.has(id) || held.has(entry) || onWire.has(entry) || queued.has(entry)) continue
     queued.add(entry)
     added = true
   }
@@ -116,7 +142,7 @@ export function ensureWorkspaceCounts(workspaceIds) {
   let added = false
   for (const id of workspaceIds) {
     const entry = workspaceKey(id)
-    if (caches.w.has(id) || unanswered.has(entry) || onWire.has(entry) || queued.has(entry)) continue
+    if (caches.w.has(id) || held.has(entry) || onWire.has(entry) || queued.has(entry)) continue
     queued.add(entry)
     added = true
   }
@@ -185,15 +211,21 @@ async function flush() {
     }
     settled = true
   } catch {
-    // The rows keep no badge. Nothing is marked unanswered, so the next
-    // observation asks again — but not sooner than the cooldown, so a route
-    // that stays broken is not hammered by the sidebar's own re-renders.
-    cooldownUntil = Date.now() + RETRY_AFTER_MS
+    // Nothing was learned: the batch is asked again, and the wait grows while
+    // the route stays broken.
+    failures += 1
   } finally {
     for (const entry of batch) onWire.delete(entry)
   }
 
-  if (!settled) return
-  for (const entry of batch) if (!answered.has(entry)) unanswered.add(entry)
+  if (!settled) {
+    hold(batch, Math.min(RETRY_AFTER_MS * 2 ** (failures - 1), MAX_RETRY_MS))
+    return
+  }
+  failures = 0
+  // An id the Host could not answer — a Session restored after a restart may
+  // gain its workspace later — is asked about again rather than dropped.
+  const missed = batch.filter((entry) => !answered.has(entry))
+  if (missed.length > 0) hold(missed, OMITTED_RETRY_MS)
   notify()
 }

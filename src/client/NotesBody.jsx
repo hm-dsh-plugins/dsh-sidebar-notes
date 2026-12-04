@@ -1,7 +1,7 @@
 /**
  * The notes page: a header naming the workspace the notes belong to, then one
- * grouped surface — the composer stays at its top and every note sits below it,
- * newest first.
+ * grouped surface — the notes run downward in the order they were made, oldest
+ * first, and the composer sits at the end of the list.
  *
  * The composer is where a note starts: what it holds when 「添加」 is pressed
  * becomes that note's first text, so nothing is created empty. Each note is a
@@ -201,8 +201,9 @@ export function NotesBody({
   }
 
   // A pasted image needs a note to belong to. The composer's text, if there is
-  // any, becomes that note and is cleared; the images join it. If not one image
-  // is stored, the note goes away again rather than staying behind empty.
+  // any, becomes that note and is cleared; the images join it. A note that holds
+  // text stays even when no image was accepted — the text is the part nobody can
+  // type again — so only a note that holds nothing is taken away.
   const onComposerPaste = async (event) => {
     const files = imageFiles(event.clipboardData)
     if (files.length === 0) return
@@ -212,16 +213,19 @@ export function NotesBody({
     if (note === undefined) return
     if (text !== '') setComposer('')
     bumpUploading(note.id, files.length)
+    let stored = 0
     try {
       for (const file of files) {
-        const image = await attach(note.id, file)
-        if (image === undefined) {
-          await remove(note.id)
-          return
-        }
+        if (await attach(note.id, file) !== undefined) stored += 1
       }
     } finally {
       bumpUploading(note.id, -files.length)
+    }
+    // Taking the note away would also clear the reason the image was refused,
+    // so the refusal is said again once the empty note is gone.
+    if (stored === 0 && text === '') {
+      await remove(note.id)
+      fail(t('image.rejected'))
     }
   }
 

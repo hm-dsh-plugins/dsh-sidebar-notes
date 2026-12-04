@@ -12,8 +12,20 @@
  * The text goes first and may refuse — a draft that changed under the caller
  * loses the insertion rather than overwriting what was typed. Only then is an
  * image fetched, so a refused insert costs no network round trip.
+ *
+ * An image that cannot be read back is reported rather than dropped: a note
+ * whose pictures all failed would otherwise look inserted and hold nothing.
  */
 import { imageUrl } from './notes-api.js'
+
+/**
+ * Count images in a sentence.
+ * @param {number} count - how many.
+ * @returns {string} "1 image" or "2 images".
+ */
+function images(count) {
+  return `${count} ${count === 1 ? 'image' : 'images'}`
+}
 
 /**
  * Read one note's images back as browser files.
@@ -58,9 +70,12 @@ export async function noteImagesAsFiles(images) {
  *   what happened; `textInserted` is false when the draft refused the edit.
  */
 export async function insertNote({ note, inputActions, sessionId, draft, createDrafts, releaseDrafts }) {
-  const separator = draft === '' || draft.endsWith('\n') ? '' : '\n'
   const caret = inputActions.captureInsertion()
   const at = { start: caret.end, end: caret.end, draftRev: caret.draftRev }
+  // The separator depends on the line the caret sits on, not on the far end of
+  // the draft: inserting into the middle of a thought must not run into it.
+  const before = draft.slice(0, at.start)
+  const separator = before === '' || before.endsWith('\n') ? '' : '\n'
   // An image-only note inserts nothing textual; the separator is not written on
   // its own, because a stray blank line is not what the note held.
   const text = note.text === '' ? '' : `${separator}${note.text}`
@@ -72,13 +87,28 @@ export async function insertNote({ note, inputActions, sessionId, draft, createD
   }
 
   const { files, failed } = await noteImagesAsFiles(note.images)
-  if (files.length === 0) return { textInserted: true, images: 0, failed }
+  if (files.length === 0) {
+    return {
+      textInserted: true,
+      images: 0,
+      failed,
+      error: `${images(failed)} could not be read, so none was attached.`,
+    }
+  }
 
   const drafts = createDrafts(sessionId, files)
   if (drafts.length === 0) return { textInserted: true, images: 0, failed, error: 'The prompt refused the images.' }
   if (!inputActions.addAttachments(drafts.map((draft) => draft.id))) {
     releaseDrafts?.(drafts)
     return { textInserted: true, images: 0, failed, error: 'The prompt is busy; the images were not attached.' }
+  }
+  if (failed > 0) {
+    return {
+      textInserted: true,
+      images: drafts.length,
+      failed,
+      error: `Only ${note.images.length - failed} of ${images(note.images.length)} could be read; the rest were left out.`,
+    }
   }
   return { textInserted: true, images: drafts.length, failed }
 }

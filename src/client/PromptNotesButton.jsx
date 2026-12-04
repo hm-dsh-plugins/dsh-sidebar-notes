@@ -147,7 +147,13 @@ export function PromptNotesButton({
     }
   }
 
-  const ready = draft.trim() !== '' || attachmentIds.length > 0
+  // Only text and images make a note. A prompt holding a document alone has
+  // nothing this panel can store, so the button is not left looking ready and
+  // then doing nothing when pressed.
+  const stashable = (draftAttachments?.(attachmentIds) ?? [])
+    .filter((attachment) => attachment.kind === 'image').length
+  const ready = draft.trim() !== '' || stashable > 0
+  const filesOnly = !ready && attachmentIds.length > 0
 
   return (
     <>
@@ -208,6 +214,7 @@ export function PromptNotesButton({
               type="button"
               className="dsh-notes-panel-stash"
               disabled={busy || !ready}
+              title={filesOnly ? t('panel.filesOnly') : undefined}
               onClick={() => { void onStash() }}
             >
               {t('panel.stash')}

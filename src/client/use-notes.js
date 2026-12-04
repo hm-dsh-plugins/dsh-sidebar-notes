@@ -6,6 +6,10 @@
  * the write is delayed. A blur writes at once, so leaving a note is never
  * "saved in a moment"; switching tabs or closing the page inside the delay can
  * only lose what was typed in the last half second.
+ *
+ * One note has one writer: saves for it run in turn and the loop sends whatever
+ * the draft holds, so two writes cannot race for the same file. A failed write
+ * keeps its text as the draft, so the next blur or keystroke tries again.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { callHost, readImageBase64 } from './notes-api.js'
@@ -40,6 +44,8 @@ export function useNotes(sessionId) {
   const inFlight = useRef(false)
   /** Notes removed here; a flush still on the wire must not report for one. */
   const removed = useRef(new Set())
+  /** The write already running per note id; a second flush joins it. */
+  const writing = useRef(new Map())
 
   useEffect(() => {
     // Re-armed on mount, not only cleared on unmount: a development build's
@@ -60,7 +66,14 @@ export function useNotes(sessionId) {
     try {
       const result = await callHost('list', { sessionId })
       if (!alive.current) return
-      setNotes(result.notes.map((note) => ({ ...note, status: 'saved', error: undefined })))
+      setNotes(result.notes.map((note) => {
+        // A draft that never reached the Host outlives the list read: the note
+        // keeps what was typed rather than what the disk holds.
+        const draft = drafts.current.get(note.id)
+        return draft === undefined
+          ? { ...note, status: 'saved', error: undefined }
+          : { ...note, text: draft, status: 'dirty', error: undefined }
+      }))
       setPhase('ready')
       // The list just read is the authoritative count for this Session's row.
       setSessionCount(sessionId, result.notes.length)
@@ -89,24 +102,44 @@ export function useNotes(sessionId) {
     if (changed === sessionId) void load(true)
   }), [load, sessionId])
 
+  // One note, one writer. The loop sends whatever the draft holds and looks
+  // again, so a keystroke during a write is the next write rather than a
+  // competing one: two saves of one note would let the older text settle last,
+  // because the Host renames whichever temporary file it finishes with.
   const flush = useCallback(async (id) => {
-    const text = drafts.current.get(id)
-    if (text === undefined) return
-    drafts.current.delete(id)
-    setNotes((list) => list.map((note) => (note.id === id ? { ...note, status: 'saving' } : note)))
+    const running = writing.current.get(id)
+    if (running !== undefined) return running
+    const run = (async () => {
+      for (;;) {
+        const text = drafts.current.get(id)
+        if (text === undefined) return
+        drafts.current.delete(id)
+        setNotes((list) => list.map((note) => (note.id === id ? { ...note, status: 'saving' } : note)))
+        try {
+          await callHost('save', { sessionId, id, text })
+        } catch (cause) {
+          if (!alive.current || removed.current.has(id)) return
+          // The text never reached the disk, so it stays the draft: the next
+          // blur or keystroke writes it again instead of losing the edit.
+          if (!drafts.current.has(id)) drafts.current.set(id, text)
+          setNotes((list) => list.map((note) => (
+            note.id === id ? { ...note, status: 'error', error: cause.message } : note
+          )))
+          return
+        }
+        if (!alive.current || removed.current.has(id)) return
+        if (drafts.current.has(id)) continue
+        setNotes((list) => list.map((note) => (
+          note.id === id ? { ...note, status: 'saved', error: undefined } : note
+        )))
+        return
+      }
+    })()
+    writing.current.set(id, run)
     try {
-      await callHost('save', { sessionId, id, text })
-      if (!alive.current) return
-      const more = drafts.current.has(id)
-      setNotes((list) => list.map((note) => (
-        note.id === id ? { ...note, status: more ? 'dirty' : 'saved', error: undefined } : note
-      )))
-      if (more) scheduleRef.current(id)
-    } catch (cause) {
-      if (!alive.current || removed.current.has(id)) return
-      setNotes((list) => list.map((note) => (
-        note.id === id ? { ...note, status: 'error', error: cause.message } : note
-      )))
+      await run
+    } finally {
+      if (writing.current.get(id) === run) writing.current.delete(id)
     }
   }, [sessionId])
 
@@ -177,6 +210,16 @@ export function useNotes(sessionId) {
    * @param {string} id - note identity.
    */
   const remove = useCallback(async (id) => {
+    const timer = timers.current.get(id)
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timers.current.delete(id)
+    }
+    drafts.current.delete(id)
+    // A save already on the wire has to land first: its rename would otherwise
+    // put the file back after the Host had removed it.
+    await writing.current.get(id)?.catch(() => {})
+    drafts.current.delete(id)
     try {
       await callHost('delete', { sessionId, id })
     } catch (cause) {
@@ -184,14 +227,8 @@ export function useNotes(sessionId) {
       return
     }
     if (!alive.current) return
-    // Nothing may write this note again: drop its draft and timer, and keep an
-    // in-flight flush from reporting a failure on the way out.
+    // Nothing may write this note again: keep a late flush from reporting for it.
     removed.current.add(id)
-    const timer = timers.current.get(id)
-    if (timer !== undefined) {
-      clearTimeout(timer)
-      timers.current.delete(id)
-    }
     drafts.current.delete(id)
     setNotes((list) => list.filter((note) => note.id !== id))
     setError(undefined)
